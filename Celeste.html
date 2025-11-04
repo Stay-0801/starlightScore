@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dark Sky Finder - Global Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0c0f16; /* Deep dark background, like space */
+            color: #e6e6e6;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+        .card {
+            background-color: #1a1e27;
+            border: 2px solid #30363d;
+        }
+        .text-bortle-1 { color: #81A2FF; } /* Darkest Blue */
+        .text-bortle-2 { color: #00BFFF; }
+        .text-bortle-3 { color: #00FFD1; }
+        .text-bortle-4 { color: #CCFF00; }
+        .text-bortle-5 { color: #FFD700; }
+        .text-bortle-6 { color: #FF9933; }
+        .text-bortle-7 { color: #FF6666; }
+        .text-bortle-8 { color: #FF3333; }
+        .text-bortle-9 { color: #FF0000; } /* Brightest Red */
+
+        .bortle-ring-1 { border-color: #81A2FF; }
+        .bortle-ring-9 { border-color: #FF0000; }
+    </style>
+</head>
+<body>
+
+    <div id="app" class="w-full max-w-lg card rounded-xl p-6 md:p-8 space-y-6">
+
+        <header class="text-center space-y-1">
+            <div class="text-4xl font-extrabold text-blue-400">Dark Sky Finder 🔭</div>
+            <p class="text-gray-400 text-sm">Find the Bortle Dark-Sky Class for your current location.</p>
+        </header>
+
+        <!-- Main Action & Loading State -->
+        <div class="flex flex-col space-y-4">
+            <button id="findLocationBtn" 
+                    class="w-full py-3 px-6 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-all shadow-lg shadow-blue-900/50 flex items-center justify-center disabled:opacity-50">
+                <svg id="buttonIcon" class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.828 0l-4.243-4.243m10.606-2.121a7 7 0 10-10.607 0l4.243 4.243a1.998 1.998 0 002.828 0l4.243-4.243z"></path></svg>
+                Find My Location
+            </button>
+            <div id="loadingMessage" class="hidden text-center text-yellow-500 font-medium">
+                <div class="animate-pulse">Locating... Please authorize location services.</div>
+            </div>
+            <div id="errorMessage" class="hidden text-center text-red-400 font-medium p-2 bg-red-900/20 border border-red-800 rounded-lg"></div>
+        </div>
+
+        <!-- Result Card -->
+        <div id="resultCard" class="hidden space-y-4 card rounded-lg p-5 border-4 transition-all">
+            <div class="flex justify-between items-center border-b border-gray-700 pb-3">
+                <div class="text-xl font-bold text-gray-300">Sky Quality Estimate</div>
+                <div id="bortleClassDisplay" class="text-5xl font-black transition-colors"></div>
+            </div>
+
+            <div class="space-y-3">
+                <p id="bortleDescription" class="text-center text-lg font-medium"></p>
+                <div class="grid grid-cols-2 gap-4 text-sm text-gray-400">
+                    <div>
+                        <span class="font-semibold text-gray-300">Your Coords:</span> 
+                        <span id="coordinatesDisplay"></span>
+                    </div>
+                    <div>
+                        <span class="font-semibold text-gray-300">Nearest City:</span> 
+                        <span id="nearestCityDisplay"></span>
+                    </div>
+                    <div class="col-span-2">
+                        <span class="font-semibold text-gray-300">Data Source:</span> 
+                        <span id="sourceDisplay" class="text-xs italic"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Start of IIFE to isolate variables and prevent global declaration errors
+        (function() {
+            // --- CONSTANTS AND CONFIGURATION ---
+            const R = 6371; // Earth's radius in kilometers
+            const GLOBAL_URBAN_CENTERS = [
+                {'name': 'New York City', 'lat': 40.71, 'lon': -74.01},
+                {'name': 'Los Angeles', 'lat': 34.05, 'lon': -118.24},
+                {'name': 'Mexico City', 'lat': 19.43, 'lon': -99.13},
+                {'name': 'London', 'lat': 51.51, 'lon': 0.13},
+                {'name': 'Paris', 'lat': 48.86, 'lon': 2.35},
+                {'name': 'Moscow', 'lat': 55.75, 'lon': 37.62},
+                {'name': 'Tokyo', 'lat': 35.68, 'lon': 139.76},
+                {'name': 'Shanghai', 'lat': 31.23, 'lon': 121.47},
+                {'name': 'New Delhi', 'lat': 28.61, 'lon': 77.21}, 
+                {'name': 'Mumbai', 'lat': 19.08, 'lon': 72.88},
+                {'name': 'Bengaluru (Bangalore)', 'lat': 12.97, 'lon': 77.59},
+                {'name': 'Kolkata', 'lat': 22.57, 'lon': 88.36},
+                {'name': 'Chennai', 'lat': 13.08, 'lon': 80.27},
+                {'name': 'São Paulo', 'lat': -23.55, 'lon': -46.64},
+                {'name': 'Sydney', 'lat': -33.87, 'lon': 151.21},
+                {'name': 'Cairo', 'lat': 30.04, 'lon': 31.24}
+            ];
+
+            // --- CORE GEOSPATIAL LOGIC ---
+            function haversineDistance(lat1, lon1, lat2, lon2) {
+                // Converts degrees to radians
+                const toRad = (angle) => angle * (Math.PI / 180);
+                
+                const lat1Rad = toRad(lat1);
+                const lat2Rad = toRad(lat2);
+                const dLatRad = toRad(lat2 - lat1);
+                const dLonRad = toRad(lon2 - lon1);
+                
+                // Haversine formula
+                const a = Math.sin(dLatRad / 2) ** 2 + 
+                          Math.cos(lat1Rad) * Math.cos(lat2Rad) * Math.sin(dLonRad / 2) ** 2;
+                const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                
+                return R * c; // Distance in kilometers
+            }
+
+            function calculateBortleClass(lat, lon) {
+                let minDistanceKm = Infinity;
+                let nearestCity = 'N/A';
+
+                // 1. Find the distance to the nearest major urban center
+                for (const center of GLOBAL_URBAN_CENTERS) {
+                    const distance = haversineDistance(lat, lon, center.lat, center.lon);
+                    if (distance < minDistanceKm) {
+                        minDistanceKm = distance;
+                        nearestCity = center.name;
+                    }
+                }
+                
+                const distanceKm = minDistanceKm;
+
+                // 2. Determine Bortle Class based on the minimum distance
+                let bortleClass, description;
+
+                if (distanceKm < 10) [bortleClass, description] = [9, 'Inner-city Sky. Almost no stars visible.'];
+                else if (distanceKm < 30) [bortleClass, description] = [8, 'City Sky. The sky glows whitish-gray. Only the brightest stars are visible.'];
+                else if (distanceKm < 60) [bortleClass, description] = [7, 'Urban/Suburban Transition. Difficult to see the Milky Way.'];
+                else if (distanceKm < 100) [bortleClass, description] = [6, 'Bright Suburban Sky. No trace of the zodiacal light can be seen.'];
+                else if (distanceKm < 150) [bortleClass, description] = [5, 'Suburban Sky. Milky Way is weak or invisible.'];
+                else if (distanceKm < 200) [bortleClass, description] = [4, 'Rural/Suburban Transition. Good stargazing, distinct sky glow visible above population centers.'];
+                else if (distanceKm < 300) [bortleClass, description] = [3, 'Rural Sky. Milky Way is obvious, but some light pollution is still visible.'];
+                else if (distanceKm < 400) [bortleClass, description] = [2, 'Dark-Sky Site. The Milky Way is highly structured and breathtaking.'];
+                else [bortleClass, description] = [1, 'Excellent Dark-Sky Site. Perfect sky conditions, only limited by airglow.'];
+
+                return { 
+                    class: bortleClass, 
+                    description: description, 
+                    nearestCity: nearestCity, 
+                    distance: distanceKm 
+                };
+            }
+
+            // --- UI AND GEOLOCATION ---
+
+            const elements = {
+                findLocationBtn: document.getElementById('findLocationBtn'),
+                loadingMessage: document.getElementById('loadingMessage'),
+                errorMessage: document.getElementById('errorMessage'),
+                resultCard: document.getElementById('resultCard'),
+                bortleClassDisplay: document.getElementById('bortleClassDisplay'),
+                bortleDescription: document.getElementById('bortleDescription'),
+                coordinatesDisplay: document.getElementById('coordinatesDisplay'),
+                nearestCityDisplay: document.getElementById('nearestCityDisplay'),
+                sourceDisplay: document.getElementById('sourceDisplay')
+            };
+            
+            function updateUI(bortleData, lat, lon) {
+                const bortleClass = bortleData.class;
+                
+                // 1. Update text content
+                elements.bortleClassDisplay.textContent = bortleClass;
+                elements.bortleDescription.textContent = bortleData.description;
+                elements.coordinatesDisplay.textContent = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+                elements.nearestCityDisplay.textContent = `${bortleData.nearestCity} (${bortleData.distance.toFixed(0)} km)`;
+                
+                // 2. Set Source (Transparency Fix from CLI)
+                // In a real app, this would be an LLM analyzing web data for global accuracy.
+                elements.sourceDisplay.textContent = `Global-Aware Approximation (Distance to nearest city used for final score)`;
+                
+                // 3. Apply dynamic colors based on Bortle Class (1=Best/Blue, 9=Worst/Red)
+                
+                // Clear previous classes
+                elements.resultCard.className = elements.resultCard.className.replace(/bortle-ring-\d/g, '');
+                elements.bortleClassDisplay.className = elements.bortleClassDisplay.className.replace(/text-bortle-\d/g, '');
+                
+                // Apply new classes
+                elements.resultCard.classList.add(`bortle-ring-${bortleClass}`);
+                elements.bortleClassDisplay.classList.add(`text-bortle-${bortleClass}`);
+                
+                // Show result card
+                elements.resultCard.classList.remove('hidden');
+            }
+
+            function displayError(message) {
+                elements.loadingMessage.classList.add('hidden');
+                elements.findLocationBtn.disabled = false;
+                elements.errorMessage.textContent = `Error: ${message}`;
+                elements.errorMessage.classList.remove('hidden');
+                elements.resultCard.classList.add('hidden');
+            }
+
+            function findLocation() {
+                elements.findLocationBtn.disabled = true;
+                elements.errorMessage.classList.add('hidden');
+                elements.loadingMessage.classList.remove('hidden');
+
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                        (position) => {
+                            elements.loadingMessage.classList.add('hidden');
+                            elements.findLocationBtn.disabled = false;
+                            
+                            const lat = position.coords.latitude;
+                            const lon = position.coords.longitude;
+                            
+                            // Calculate Bortle Class using the distance model
+                            const bortleData = calculateBortleClass(lat, lon);
+                            
+                            updateUI(bortleData, lat, lon);
+                        },
+                        (error) => {
+                            let displayMessage;
+                            switch (error.code) {
+                                case error.PERMISSION_DENIED:
+                                    displayMessage = 'Geolocation permission denied. Please allow location access in your browser settings.';
+                                    break;
+                                case error.POSITION_UNAVAILABLE:
+                                    displayMessage = 'Position unavailable. Check your network or GPS connection.';
+                                    break;
+                                case error.TIMEOUT:
+                                    displayMessage = 'Request timed out. Try again or check your device settings.';
+                                    break;
+                                default:
+                                    displayMessage = 'An unknown error occurred while trying to get your location.';
+                            }
+                            displayError(displayMessage);
+                        },
+                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                    );
+                } else {
+                    displayError('Geolocation is not supported by your browser.');
+                }
+            }
+
+            // --- Event Listener Fix ---
+            // Attach the findLocation function to the button click event
+            document.addEventListener('DOMContentLoaded', () => {
+                elements.findLocationBtn.addEventListener('click', findLocation);
+            });
+            
+        })(); // End of IIFE
+    </script>
+</body>
+</html>
+
